@@ -2,7 +2,7 @@
 
 *[Wersja polska poniżej](#milf--kopier-sektorowy-dla-atari-8-bit)*
 
-MILF (*Media I'd Like to Format*) 1.1 (dely/bjb 2020–2026) copies floppy
+MILF (*Media I'd Like to Format*) 1.2 (dely/bjb 2020–2026) copies floppy
 disks sector by sector between
 two SIO disk drives of an Atari XL/XE. It reads and writes the drive
 configuration (PERCOM), formats disks, matches the density of the
@@ -191,6 +191,9 @@ sector.
 The setting stays on until it is changed with **O** or MILF is started
 again; **Esc** at the extended memory question leaves it as it was.
 
+Under SpartaDOS X only the banks it has left free count, so read the
+table below by the free size MILF shows.
+
 Number of batches needed for a whole disk, with the default 180 / 90
 sector main memory buffer:
 
@@ -233,6 +236,18 @@ unchanged.
    was kept in extended memory, for example a RAM disk, is overwritten.
    Without extended memory MILF shows nothing, skips the question and
    leaves the option off.
+
+   Under SpartaDOS X 4.40 or newer MILF uses only the banks SDX has left
+   free, the ones its `MEM` command counts as `Ext banks free`. The banks
+   SDX has taken (its system bank with `USE BANKED`, RAM disks, drivers)
+   stay untouched, so after fast copy the RAM disk keeps its files and
+   **Q** returns to a working SDX. Below the size MILF then shows
+   `SpartaDOS X uses N KB of it,` and `N KB is free.`, or
+   `SpartaDOS X does not use it.` When SDX has taken every bank, MILF
+   shows `SpartaDOS X uses all of it.`, skips the question and leaves the
+   option off. MILF learns about the free banks from SDX itself (`NBANKS`
+   in `COMTAB` and the `T_` table, found through `jfsymbol`, as the SDX
+   Programming Guide describes in chapters 3.8 and 3.9).
 
 Before every read the buffer is filled with zeros, so **W** / action 5
 write zeros plus whatever the drive managed to send.
@@ -321,7 +336,7 @@ GPL v3 together with its source code.
 
 *[English version above](#milf--sector-copier-for-atari-8-bit)*
 
-MILF (*Media I'd Like to Format*) 1.1 (dely/bjb 2020–2026) kopiuje dyskietki sektor po sektorze
+MILF (*Media I'd Like to Format*) 1.2 (dely/bjb 2020–2026) kopiuje dyskietki sektor po sektorze
 między
 dwiema stacjami dysków SIO Atari XL/XE. Odczytuje i zapisuje konfigurację
 stacji (PERCOM), formatuje dyskietki, dopasowuje gęstość dyskietki
@@ -510,6 +525,9 @@ Ustawienie obowiązuje, dopóki nie zmienisz go opcją **O** albo nie
 uruchomisz MILF ponownie; **Esc** przy pytaniu o rozszerzenie zostawia je
 bez zmian.
 
+Pod SpartaDOS X liczą się tylko banki, które zostawił wolne, więc tabelę
+poniżej czytaj według wolnej wielkości, którą pokazuje MILF.
+
 Liczba porcji potrzebnych do skopiowania całej dyskietki, przy typowym
 buforze w pamięci podstawowej (180 / 90 sektorów):
 
@@ -553,6 +571,19 @@ zmian.
    używa banków po buforze w pamięci podstawowej, a to, co było w
    rozszerzeniu, np. RAM-dysk, zostaje nadpisane. Bez rozszerzenia MILF nic nie wypisuje, pomija pytanie i
    zostawia opcję wyłączoną.
+
+   Pod SpartaDOS X 4.40 lub nowszym MILF używa tylko banków, które SDX
+   zostawił wolne, czyli tych, które jego polecenie `MEM` liczy jako
+   `Ext banks free`. Banków zajętych przez SDX (jego bank systemowy przy
+   `USE BANKED`, RAM-dyski, sterowniki) MILF nie rusza, więc po szybkim
+   kopiowaniu RAM-dysk zachowuje pliki, a **Q** wraca do działającego
+   SDX-a. Pod wielkością rozszerzenia MILF pokazuje wtedy
+   `SpartaDOS X uses N KB of it,` i `N KB is free.` albo
+   `SpartaDOS X does not use it.` Gdy SDX zajął wszystkie banki, MILF
+   pokazuje `SpartaDOS X uses all of it.`, pomija pytanie i zostawia opcję
+   wyłączoną. O wolnych bankach MILF dowiaduje się od samego SDX-a
+   (`NBANKS` w `COMTAB` i tablica `T_` znaleziona przez `jfsymbol`, jak
+   opisuje SDX Programming Guide w rozdziałach 3.8 i 3.9).
 
 Przed każdym odczytem bufor jest wypełniany zerami, więc **W** i działanie
 5 zapisują zera plus to, co stacja zdążyła przesłać.

@@ -56,6 +56,21 @@ const
      BANK_END            = $8000;
      BANK_SIZE           = $4000;
 
+     { SpartaDOS X keeps its system bank, RAM disks and drivers in extended
+       memory. Version 4.40 and newer ($0701 >= $44) says which banks are
+       still free (Programming Guide 3.8 and 3.9): NBANKS at COMTAB+$1D,
+       COMTAB being the DOSVEC target, counts them, they are memory indices
+       4 to NBANKS+3, and the table at T_+$08, found through jfsymbol,
+       turns such an index into its PORTB value. }
+
+     SDX_FLAG            = $0700;     { 'S' under SpartaDOS }
+     SDX_VERSION         = $0701;
+     SDX_MIN_VERSION     = $44;
+     SDX_JFSYMBOL        = $07eb;
+     SDX_NBANKS          = $1d;
+     SDX_FIRST_INDEX     = 4;
+     SDX_T_NAME          : array[0..7] of byte = (ord('T'), ord('_'), 32, 32, 32, 32, 32, 32);
+
      { copyError results }
 
      ACTION_ABORT        = 1;
@@ -131,6 +146,8 @@ var
      extBanks                      : byte;
      useExtMemory                  : boolean;
      sioBank                       : byte;     { PORTB value for SIO, 0 = main memory }
+     sdxTable                      : word;     { T_ under SpartaDOS X, 0 = not found }
+     DOSVEC                        : word absolute $000a;
 
      { Fast copy buffer slots }
      slot                          : word;
@@ -1216,8 +1233,53 @@ end;
 
 
 
+{ Under SpartaDOS X 4.40 or newer leaves in banks[] only the banks SDX has
+  not taken, makes extBanks their count and returns true. Anywhere else it
+  changes nothing and returns false. }
+function takeSdxBanks: boolean;
+var
+     free, index, i: byte;
+begin
+     Result := false;
+
+     if (peek(SDX_FLAG) <> ord('S')) or (peek(SDX_VERSION) < SDX_MIN_VERSION) then exit;
+
+     sdxTable := 0;
+
+     asm {
+          txa:pha
+          lda #<adr.SDX_T_NAME
+          ldx #>adr.SDX_T_NAME
+          jsr SDX_JFSYMBOL
+          beq sdx_none
+          cpy #0               ; T_ must be in main memory
+          bne sdx_none
+          sta sdxTable
+          stx sdxTable+1
+sdx_none  pla:tax
+     };
+
+     if sdxTable = 0 then exit;
+
+     free := peek(DOSVEC + SDX_NBANKS);
+     if free > extBanks then free := extBanks;
+
+     i := 0;
+     while i < free do begin
+          index := i + SDX_FIRST_INDEX;
+          banks[i] := peek(sdxTable + 7 + (index shr 2)) or ((index and 3) shl 2);
+          inc(i);
+     end;
+
+     extBanks := free;
+     Result := true;
+end;
+
+
 label optionsAbort;
 procedure setOptions;
+var
+     foundBanks: byte;
 begin
 
      writeln;
@@ -1272,20 +1334,38 @@ begin
      { Extended memory: asked about only when it is present }
 
      extBanks := DetectMem;
+     foundBanks := extBanks;
 
      if extBanks = 0 then
           useExtMemory := false
      else begin
           writeln;
-          writeln ('Extended memory found: ', word(extBanks) * 16, ' KB.');
-          writeln ('Data kept there, e.g. a RAM disk,');
-          writeln ('will be lost.');
-          writeln ('Use it as fast copy buffer? (Y/N)');
+          writeln ('Extended memory found: ', word(foundBanks) * 16, ' KB.');
 
-          case WaitKey('YN'#27) of
-               'Y': useExtMemory := true;
-               'N': useExtMemory := false;
-               else goto optionsAbort;
+          if takeSdxBanks then begin
+               if extBanks = 0 then
+                    writeln ('SpartaDOS X uses all of it.')
+               else if extBanks = foundBanks then
+                    writeln ('SpartaDOS X does not use it.')
+               else begin
+                    writeln ('SpartaDOS X uses ', word(foundBanks - extBanks) * 16, ' KB of it,');
+                    writeln (word(extBanks) * 16, ' KB is free.');
+               end;
+          end else begin
+               writeln ('Data kept there, e.g. a RAM disk,');
+               writeln ('will be lost.');
+          end;
+
+          if extBanks = 0 then
+               useExtMemory := false
+          else begin
+               writeln ('Use it as fast copy buffer? (Y/N)');
+
+               case WaitKey('YN'#27) of
+                    'Y': useExtMemory := true;
+                    'N': useExtMemory := false;
+                    else goto optionsAbort;
+               end;
           end;
      end;
 
@@ -1320,7 +1400,7 @@ begin
      ClrScr;
      clearPercomBuffer;
 
-     writeln ('MILF 1.1 - dely/bjb 2020-2026');
+     writeln ('MILF 1.2 - dely/bjb 2020-2026');
      writeln;
 
      writeMenu;
