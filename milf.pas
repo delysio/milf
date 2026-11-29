@@ -102,6 +102,9 @@ var
      DAUX                          : word absolute $030a;
 
      percomBlock                   : array[0..11] of byte absolute PERCOM_BUFFER_MEM;
+
+     { The log records; BlockWrite takes the buffer itself, not a pointer to it }
+     logData                       : array[0..LOG_MAX_RECORDS * LOG_RECORD_SIZE - 1] of byte absolute LOG_BUFFER;
      CH                            : byte absolute $02fc;
      MEMTOP                        : word absolute $02e5;
      SIOresult                     : byte;
@@ -768,13 +771,11 @@ end;
 label writeLogDriveDialog;
 procedure writeLog(logFileSize: word);
 var
-     logFileBuffer: pointer;
      err: byte;
 begin
 
      {$i-}
 
-     logFileBuffer := pointer(LOG_BUFFER);
      logFileSize := logFileSize * LOG_RECORD_SIZE;
 
      writeLogDriveDialog:
@@ -796,7 +797,7 @@ begin
      Rewrite(f, 1);
      err := IOResult;
      if err < 128 then begin
-          Blockwrite(f, logFileBuffer, logFileSize);
+          Blockwrite(f, logData, logFileSize);
           err := IOResult;
      end;
      Close(f);
