@@ -35,13 +35,16 @@ const
      COPY_BUFFER_MEM     = $6000;
      LOG_BUFFER          = $6200;
 
-     { Log constants }
+     { Log: one status byte per sector of the range. 0 = not done yet,
+       LOG_READ_OK once read, LOG_WRITE_FAILED when the write was given up,
+       LOG_RETRIES counts failed attempts. The file shows it as a table of
+       LOG_ROW sectors per line. }
 
-     LOG_READ_ERROR      = 114;
-     LOG_READ_SUCCESS    = 111;
-     LOG_WRITE_ERROR     = 119;
-     LOG_RECORD_SIZE     = 7;
-     LOG_MAX_RECORDS     = 2880;
+     LOG_READ_OK         = $80;
+     LOG_WRITE_FAILED    = $40;
+     LOG_RETRIES         = $3f;
+     LOG_MAX_SECTORS     = 2880;
+     LOG_ROW             = 20;
      EOL                 = $9b;
 
      { Fast copy: sectors held in memory between the read and write pass }
@@ -103,8 +106,11 @@ var
 
      percomBlock                   : array[0..11] of byte absolute PERCOM_BUFFER_MEM;
 
-     { The log records; BlockWrite takes the buffer itself, not a pointer to it }
-     logData                       : array[0..LOG_MAX_RECORDS * LOG_RECORD_SIZE - 1] of byte absolute LOG_BUFFER;
+     logData                       : array[0..LOG_MAX_SECTORS - 1] of byte absolute LOG_BUFFER;
+     { One line of the log file; BlockWrite takes the buffer itself }
+     logLine                       : array[0..39] of byte;
+     logLength                     : byte;
+     logError                      : byte;
      CH                            : byte absolute $02fc;
      MEMTOP                        : word absolute $02e5;
      SIOresult                     : byte;
@@ -133,13 +139,9 @@ var
      number_of_sectors             : word;
 
      current_sector                : word;
-     sector_index                  : word;
      sectors_to_read               : word;
      start_sector                  : integer;
      end_sector                    : integer;
-     operations_number             : word;
-     log_is_truncated              : boolean;
-     log_capacity                  : word;
 
      sectors_succesfully_read      : word;
      progressLabel                 : string[28];
@@ -322,13 +324,6 @@ begin
      Writeln;
      repeat until keypressed;
 
-end;
-
-
-
-procedure clearLogBuffer;
-begin
-     fillbyte(pointer(LOG_BUFFER), log_capacity * LOG_RECORD_SIZE, 0);
 end;
 
 
@@ -768,15 +763,119 @@ end;
 
 
 
+{ Log file lines are built in logLine and written one by one; after the
+  first error logError keeps it and nothing more is written }
+type
+     TLogText = string[39];
+
+procedure logChar(c: byte);
+begin
+     logLine[logLength] := c;
+     inc(logLength);
+end;
+
+
+
+procedure logText(const s: TLogText);
+var
+     i: byte;
+begin
+     for i := 1 to Length(s) do logChar(ord(s[i]));
+end;
+
+
+
+procedure logNumber(n: word; width: byte);
+var
+     s: string[5];
+begin
+     Str(n, s);
+     while width > Length(s) do begin
+          logChar(32);
+          dec(width);
+     end;
+     logText(s);
+end;
+
+
+
+procedure logEnd;
+begin
+     logLine[logLength] := EOL;
+     if logError < 128 then begin
+          Blockwrite(f, logLine, logLength + 1);
+          logError := IOResult;
+     end;
+     logLength := 0;
+end;
+
+
+
+{ The log as a table: a header with the drives and the range, a legend,
+  then LOG_ROW sectors per line (the column header is written for 20),
+  each line starting with the number of its first sector and each sector
+  shown by one character }
+procedure writeLogTable;
+var
+     first, last, row, sector: word;
+     column, status, c: byte;
+begin
+     first := word(start_sector);
+     last := word(end_sector);
+
+     logText('MILF log: D'); logNumber(source_drive, 0);
+     logText(': to D'); logNumber(dest_drive, 0);
+     logText(':, sectors '); logNumber(first, 0);
+     logChar(ord('-')); logNumber(last, 0);
+     logEnd;
+     logText('. copied, 1-9 + copied after retries'); logEnd;
+     logText('R not read, W not written, - not done'); logEnd;
+     logEnd;
+     logText('       00000000001111111111'); logEnd;
+     logText('       01234567890123456789'); logEnd;
+
+     row := first - first mod LOG_ROW;
+
+     repeat
+          logNumber(row, 5);
+          logText(': ');
+          sector := row;
+          for column := 1 to LOG_ROW do begin
+               c := ord(' ');
+               if (sector >= first) and (sector <= last) then begin
+                    status := logData[sector - first];
+                    c := ord('-');
+                    if status <> 0 then begin
+                         c := ord('R');
+                         if (status and LOG_READ_OK) <> 0 then begin
+                              c := ord('W');
+                              if (status and LOG_WRITE_FAILED) = 0 then begin
+                                   status := status and LOG_RETRIES;
+                                   c := ord('+');
+                                   if status < 10 then c := ord('0') + status;
+                                   if status = 0 then c := ord('.');
+                              end;
+                         end;
+                    end;
+               end;
+               logChar(c);
+               inc(sector);
+          end;
+          logEnd;
+          if last - row < LOG_ROW then break;
+          inc(row, LOG_ROW);
+     until false;
+end;
+
+
+
 label writeLogDriveDialog;
-procedure writeLog(logFileSize: word);
+procedure writeLog;
 var
      err: byte;
 begin
 
      {$i-}
-
-     logFileSize := logFileSize * LOG_RECORD_SIZE;
 
      writeLogDriveDialog:
 
@@ -797,8 +896,10 @@ begin
      Rewrite(f, 1);
      err := IOResult;
      if err < 128 then begin
-          Blockwrite(f, logData, logFileSize);
-          err := IOResult;
+          logLength := 0;
+          logError := 0;
+          writeLogTable;
+          err := logError;
      end;
      Close(f);
      if err < 128 then err := IOResult;
@@ -818,28 +919,24 @@ end;
 
 
 
-procedure putToLog(info: byte);
+{ Status of current_sector in the log: one more failed attempt }
+procedure logRetry;
 var
-     sector_number: string[4];
-     sector_data: string[7];
+     i: word;
 begin
+     i := current_sector - word(start_sector);
+     if (logData[i] and LOG_RETRIES) < LOG_RETRIES then inc(logData[i]);
+end;
 
-     if sectors_to_read <= LOG_MAX_RECORDS then begin
-          if operations_number >= log_capacity then begin
-               log_is_truncated := true;
-          end else begin
-               Str(current_sector, sector_number);
-               sector_data := '       ';
-               Move(sector_number[1], sector_data[5 - Length(sector_number)], Length(sector_number));
-               sector_data[5] := Chr(58);
-               sector_data[6] := Chr(info);
-               sector_data[7] := Chr(EOL);
-               move(sector_data[1], pointer(LOG_BUFFER + sector_index), LOG_RECORD_SIZE);
-               sector_index := sector_index + LOG_RECORD_SIZE;
-               Inc(operations_number);
-          end;
-     end;
 
+
+{ Status of current_sector in the log: LOG_READ_OK or LOG_WRITE_FAILED }
+procedure logMark(bits: byte);
+var
+     i: word;
+begin
+     i := current_sector - word(start_sector);
+     logData[i] := logData[i] or bits;
 end;
 
 
@@ -894,10 +991,10 @@ begin
           exec_sio(source_drive, READ_SECTOR, SIO_READ, $7, buffer, sector_length, current_sector);
 
           if SIOresult > 127 then begin
-               if logging then putToLog(LOG_READ_ERROR);
+               if logging then logRetry;
                Result := copyError(SIOresult, current_sector, 1);
           end else begin
-               if logging then putToLog(LOG_READ_SUCCESS);
+               if logging then logMark(LOG_READ_OK);
                inc(sectors_succesfully_read);
                Result := 0;
           end;
@@ -922,12 +1019,14 @@ begin
           exec_sio(dest_drive, command, SIO_WRITE, $7, buffer, sector_length, current_sector);
 
           if SIOresult > 127 then begin
-               if logging then putToLog(LOG_WRITE_ERROR);
+               if logging then logRetry;
                Result := copyError(SIOresult, current_sector, 2);
           end else
                Result := 0;
 
      until Result <> ACTION_RETRY;
+
+     if logging and (Result <> 0) then logMark(LOG_WRITE_FAILED);
 
 end;
 
@@ -1084,8 +1183,6 @@ begin
      startCopy:
 
      sectors_succesfully_read := 0;
-     operations_number := 0;
-     log_is_truncated := false;
      aborted := false;
      last_sector := end_sector;
      sectors_to_read := last_sector - word(start_sector) + 1;
@@ -1093,13 +1190,8 @@ begin
      { Memory from LOG_BUFFER up to MEMTOP holds the log in sector by sector
        mode and the sector buffer in fast mode, which keeps no log. }
 
-     logging := createLog and not fast;
-
-     log_capacity := 0;
-     if logging then begin
-          log_capacity := (MEMTOP + 1 - LOG_BUFFER) div LOG_RECORD_SIZE;
-          if log_capacity > LOG_MAX_RECORDS then log_capacity := LOG_MAX_RECORDS;
-     end;
+     logging := createLog and not fast and (sectors_to_read <= LOG_MAX_SECTORS)
+                and (sectors_to_read <= MEMTOP + 1 - LOG_BUFFER);
 
      mainSlots := (MEMTOP + 1 - LOG_BUFFER) div bytes_per_sector_source;
      batch_sectors := mainSlots;
@@ -1111,8 +1203,7 @@ begin
      if fast then writeln('Buffer: ', batch_sectors, ' sectors.');
 
      CursorOff;
-     if logging then clearLogBuffer;
-     sector_index := 0;
+     if logging then fillbyte(pointer(LOG_BUFFER), sectors_to_read, 0);
 
      if verify then
           writeCommand := PUT_SECTOR_WITH_VERIFY
@@ -1207,20 +1298,14 @@ begin
      Writeln (sectors_succesfully_read, ' sectors read.');
      Writeln (sectors_to_read - sectors_succesfully_read, ' sectors not read.');
 
-     if logging and (sectors_to_read <= LOG_MAX_RECORDS) then begin
+     if logging then begin
 
           Writeln;
-
-          if log_is_truncated then begin
-               Writeln ('Due to memory limit, log file');
-               Writeln ('is truncated.');
-          end;
-
           Writeln ('Write log file to disk? (Y/N)');
 
           if WaitKey('YN') = 'N' then goto copyExit;
 
-          writeLog(operations_number);
+          writeLog;
 
      end;
 

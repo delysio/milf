@@ -28,7 +28,7 @@ drive can read its sectors.
 
 The program needs an Atari XL/XE with at least 64 KB of RAM. It uses the
 memory from `$2500` to the top of free RAM (`MEMTOP`); turning BASIC off
-gives more room for the log and the fast-copy buffer. Extended memory
+gives more room for the fast-copy buffer. Extended memory
 (130XE and compatible expansions, up to 1 MB) can serve as a larger
 fast-copy buffer, see **O**.
 
@@ -262,21 +262,38 @@ Restarts the computer (cold start of the OS).
 
 ## Log file
 
-The log is a plain ATASCII text file with one line per operation:
+The log is a plain ATASCII text file: a line with the drives and the
+range, a legend, and a table with 20 sectors per line. Each line starts
+with the number of its first sector; the column header above the table
+gives the position in the line (0–19), so a sector's number is the line
+number plus the column. Every sector is one character:
 
 ```
-   1:o
-   2:o
-  17:r
-  17:r
-  17:o
+MILF log: D1: to D2:, sectors 1-79
+. copied, 1-9 + copied after retries
+R not read, W not written, - not done
+
+       00000000001111111111
+       01234567890123456789
+    0:  ...................
+   20: ....................
+   40: .......3....RRRRR...
+   60: ...W................
 ```
 
-The sector number is right aligned in four characters, followed by `:`
-and a code: **o** – sector read, **r** – read error, **w** – write error.
-Successful writes are not logged. A retried sector appears once per
-attempt. The log holds up to 2880 lines and is limited by the free memory;
-when it fills up MILF reports `Due to memory limit, log file is truncated.`
+- `.` – read and written at the first attempt,
+- `1`–`9` – copied after that many repeated attempts (reads and writes
+  together), `+` – after more than 9,
+- `R` – not read: skipped, or the copy was aborted on it (with
+  **W - write buffer** a zero-filled sector was written in its place),
+- `W` – read, but not written,
+- `-` – not done, the copy was aborted before it,
+- a space – outside the range.
+
+In the example sector 47 was copied after 3 repeated attempts, sectors
+52–56 could not be read and sector 63 could not be written. The log keeps
+one byte of memory per sector, so it always covers the whole range (up to
+2880 sectors); for a 720 sector disk the file has about 1.2 KB.
 
 ## SIO status codes
 
@@ -362,7 +379,7 @@ dyskietki bez DOS-u – o ile stacja potrafi odczytać jej sektory.
 
 Program wymaga Atari XL/XE z co najmniej 64 KB RAM. Używa pamięci od
 `$2500` do końca wolnej pamięci (`MEMTOP`); wyłączenie BASIC-u daje więcej
-miejsca na log i bufor szybkiego kopiowania. Rozszerzenie pamięci (130XE i
+miejsca na bufor szybkiego kopiowania. Rozszerzenie pamięci (130XE i
 zgodne, do 1 MB) może posłużyć jako większy bufor szybkiego kopiowania,
 zob. **O**.
 
@@ -598,21 +615,38 @@ Uruchamia komputer od nowa (zimny start systemu).
 
 ## Plik logu
 
-Log to zwykły plik tekstowy ATASCII, jedna linia na operację:
+Log to zwykły plik tekstowy ATASCII: linia z napędami i zakresem, legenda
+oraz tabela po 20 sektorów w wierszu. Każdy wiersz zaczyna się numerem
+swojego pierwszego sektora; główka nad tabelą podaje pozycję w wierszu
+(0–19), więc numer sektora to numer wiersza plus numer kolumny. Każdy
+sektor to jeden znak:
 
 ```
-   1:o
-   2:o
-  17:r
-  17:r
-  17:o
+MILF log: D1: to D2:, sectors 1-79
+. copied, 1-9 + copied after retries
+R not read, W not written, - not done
+
+       00000000001111111111
+       01234567890123456789
+    0:  ...................
+   20: ....................
+   40: .......3....RRRRR...
+   60: ...W................
 ```
 
-Numer sektora jest wyrównany do prawej na czterech znakach, potem `:` i
-kod: **o** – sektor odczytany, **r** – błąd odczytu, **w** – błąd zapisu.
-Udane zapisy nie są logowane. Ponawiany sektor pojawia się raz na każdą
-próbę. Log mieści do 2880 linii i jest ograniczony wolną pamięcią; gdy się
-zapełni, MILF zgłasza `Due to memory limit, log file is truncated.`
+- `.` – odczytany i zapisany za pierwszym razem,
+- `1`–`9` – skopiowany po tylu powtórzeniach (odczytu i zapisu razem),
+  `+` – po więcej niż 9,
+- `R` – nieodczytany: pominięty albo kopia została na nim przerwana (przy
+  **W - write buffer** w jego miejsce zapisano sektor wypełniony zerami),
+- `W` – odczytany, ale niezapisany,
+- `-` – nieprzetworzony, kopia została przerwana wcześniej,
+- spacja – poza zakresem.
+
+W przykładzie sektor 47 skopiowano po 3 powtórzeniach, sektorów 52–56 nie
+dało się odczytać, a sektora 63 zapisać. Log zajmuje w pamięci jeden bajt
+na sektor, więc zawsze obejmuje cały zakres (do 2880 sektorów); dla dysku
+z 720 sektorami plik ma około 1,2 KB.
 
 ## Kody statusu SIO
 
