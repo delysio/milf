@@ -32,6 +32,17 @@ gives more room for the fast-copy buffer. Extended memory
 (130XE and compatible expansions, up to 1 MB) can serve as a larger
 fast-copy buffer, see **O**.
 
+MILF loads at `$2500` and does not check `MEMLO`: the DOS and any drivers
+loaded before MILF must end below `$2500`, otherwise MILF overwrites them.
+The memory MILF uses:
+
+| Address | Contents |
+|---|---|
+| `$2500`–`$5FFF` | the program and its variables |
+| `$6000`–`$61FF` | sector buffer |
+| `$6200`–`MEMTOP` | the log of **C** (one byte per sector) or the fast copy buffer (**M**) |
+| `$4000`–`$7FFF` in extended memory banks | the rest of the fast copy buffer, only when switched on with **O** |
+
 ## Main screen
 
 At start and after every operation MILF shows both drives:
@@ -328,6 +339,13 @@ mads milf.a65 -x -i:<MadPascal>\base\ -o:output\milf.xex
 `-ipath:<MadPascal>\lib` if they are elsewhere. `-code:2500` places the
 program at `$2500`, above MyDOS.
 
+The build checks the memory layout. MADS stops with `User error` when the
+variables of the program reach the sector buffer at `$6000`
+(`COPY_BUFFER_MEM`), or when the largest sector a drive can report
+(512 bytes) does not fit between the sector buffer and the log
+(`LOG_BUFFER`). When the code grows, move both constants up in `milf.pas`;
+the fast copy buffer in main memory becomes smaller by the same amount.
+
 To make the disk image, put `DOS.SYS`, `DUP.SYS` and `milf.xex` into one
 directory and run:
 
@@ -382,6 +400,17 @@ Program wymaga Atari XL/XE z co najmniej 64 KB RAM. Używa pamięci od
 miejsca na bufor szybkiego kopiowania. Rozszerzenie pamięci (130XE i
 zgodne, do 1 MB) może posłużyć jako większy bufor szybkiego kopiowania,
 zob. **O**.
+
+MILF wczytuje się od `$2500` i nie sprawdza `MEMLO`: DOS i sterowniki
+wczytane przed MILF muszą się kończyć poniżej `$2500`, inaczej MILF je
+nadpisze. Pamięć używana przez MILF:
+
+| Adres | Zawartość |
+|---|---|
+| `$2500`–`$5FFF` | program i jego zmienne |
+| `$6000`–`$61FF` | bufor sektora |
+| `$6200`–`MEMTOP` | log opcji **C** (bajt na sektor) albo bufor szybkiego kopiowania (**M**) |
+| `$4000`–`$7FFF` w bankach rozszerzenia | dalsza część bufora szybkiego kopiowania, tylko gdy włączono ją opcją **O** |
 
 ## Ekran główny
 
@@ -680,6 +709,13 @@ mads milf.a65 -x -i:<MadPascal>\base\ -o:output\milf.xex
 `mp` szuka modułów w katalogu `lib` obok `mp.exe`; jeśli są gdzie indziej,
 dodaj `-ipath:<MadPascal>\lib`. `-code:2500` umieszcza program pod adresem
 `$2500`, powyżej MyDOS-u.
+
+Kompilacja sprawdza układ pamięci. MADS przerywa ją błędem `User error`,
+gdy zmienne programu dojdą do bufora sektora pod `$6000`
+(`COPY_BUFFER_MEM`) albo gdy największy sektor, jaki może zgłosić stacja
+(512 bajtów), nie mieści się między buforem sektora a logiem
+(`LOG_BUFFER`). Gdy kod urośnie, przesuń obie stałe w górę w `milf.pas`;
+bufor szybkiego kopiowania w pamięci podstawowej zmniejszy się o tyle samo.
 
 Aby zrobić obraz dyskietki, umieść `DOS.SYS`, `DUP.SYS` i `milf.xex` w
 jednym katalogu i uruchom:
