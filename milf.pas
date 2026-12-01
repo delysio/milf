@@ -1471,6 +1471,14 @@ end;
 
 begin
 
+     { Build-time checks: the variables (DATA, up to PROGRAMSTACK) must end
+       below the sector buffer, and the largest sector PERCOM can report
+       here (512 bytes) must fit below the log. }
+     asm
+          ert  PROGRAMSTACK > COPY_BUFFER_MEM
+          ert  COPY_BUFFER_MEM + 512 > LOG_BUFFER
+     end;
+
      verify       := false;
      autoAction   := 1;
      maxRetries   := 3;
